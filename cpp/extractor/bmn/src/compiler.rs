@@ -1,5 +1,5 @@
 use super::environment;
-use super::extraction_command_runner::ExtractionCommand;
+use super::extraction_command_runner::{ExtractionAttempt, ExtractionCommand};
 use super::gnu_compiler_default_include_finder::get_default_include_for_compiler_or_warn;
 use super::include_finder::{AggregatedIncludeStats, InferredIncludes};
 use super::logger::{debug, info, log, warning};
@@ -134,13 +134,33 @@ impl CompilerDefaultIncludes {
     }
 }
 
-/// The frontend does not enforce this limit for function templates at 256 or above, so a function
-/// template that recurses without end would never finish extracting.
-const MAX_PENDING_INSTANTIATIONS: &str = "255";
+/// The highest instantiation depth that the C++ frontend enforces for function templates. It ignores a
+/// limit of 256 or above, so a function template that recurses without end would never finish.
+const MAX_INSTANTIATION_DEPTH: u32 = 255;
 
-/// CPU seconds a single file may take. A template whose arguments double at each level is too much
-/// work long before it reaches the instantiation limit.
-const FILE_TIME_LIMIT_SECONDS: &str = "300";
+/// The depth for a file that takes too long at `MAX_INSTANTIATION_DEPTH`. Templates whose arguments
+/// double at each level take a fraction of a second at this depth, and over 20 seconds at 16.
+const SHALLOW_INSTANTIATION_DEPTH: u32 = 12;
+
+/// The instantiation depth and the CPU seconds for each attempt at a C++ file, in order. The last one
+/// is for a file that is large rather than deep, which the shallow attempt does not speed up.
+const EXTRACTION_ATTEMPTS: [(u32, u64); 3] = [
+    (MAX_INSTANTIATION_DEPTH, 30),
+    (SHALLOW_INSTANTIATION_DEPTH, 30),
+    (MAX_INSTANTIATION_DEPTH, 300),
+];
+
+/// Arguments that set the frontend's limits.
+fn frontend_limits(depth: u32, seconds: Option<u64>) -> Vec<OsString> {
+    let mut limits = vec!["--pending_instantiations".to_string(), depth.to_string()];
+    if let Some(seconds) = seconds {
+        limits.extend(["--time_limit".to_string(), seconds.to_string()]);
+    }
+    limits
+        .into_iter()
+        .flat_map(|arg| [OsString::from("-Xcodeql"), OsString::from(arg)])
+        .collect()
+}
 
 /// Compiler configuration used to generate extraction commands.
 #[derive(Debug, Clone)]
@@ -165,14 +185,6 @@ impl CompilerConfig {
                 a.extend(vec![
                     OsString::from("-std=c++17"),
                     OsString::from("-fexceptions"),
-                    OsString::from("-Xcodeql"),
-                    OsString::from("--pending_instantiations"),
-                    OsString::from("-Xcodeql"),
-                    OsString::from(MAX_PENDING_INSTANTIATIONS),
-                    OsString::from("-Xcodeql"),
-                    OsString::from("--time_limit"),
-                    OsString::from("-Xcodeql"),
-                    OsString::from(FILE_TIME_LIMIT_SECONDS),
                 ]);
                 a
             }
@@ -203,12 +215,30 @@ impl CompilerConfig {
             flag
         }));
 
+        let mut input = Vec::new();
         if self.family == CompilerFamily::Posix {
-            args.push(OsString::from("-c"));
+            input.push(OsString::from("-c"));
         }
-        args.push(file.path.as_os_str().to_owned());
+        input.push(file.path.as_os_str().to_owned());
 
-        ExtractionCommand::new(args, file)
+        if self.family == CompilerFamily::Posix && file.language == Language::Cpp {
+            let arguments = |depth, seconds| {
+                [args.as_slice(), &frontend_limits(depth, seconds), &input].concat()
+            };
+            ExtractionCommand::with_attempts(
+                EXTRACTION_ATTEMPTS
+                    .map(|(depth, seconds)| ExtractionAttempt {
+                        arguments: arguments(depth, Some(seconds)),
+                        time_limit: Duration::from_secs(seconds),
+                    })
+                    .into(),
+                arguments(MAX_INSTANTIATION_DEPTH, None),
+                file,
+            )
+        } else {
+            args.extend(input);
+            ExtractionCommand::new(args, file)
+        }
     }
 }
 

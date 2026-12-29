@@ -19,6 +19,12 @@ pub const CODEQL_PLATFORM: &str = "CODEQL_PLATFORM";
 /// Directory for log files.
 pub const CODEQL_EXTRACTOR_CPP_LOG_DIR: &str = "CODEQL_EXTRACTOR_CPP_LOG_DIR";
 
+/// Directory for working files that the extractor processes share.
+pub const CODEQL_EXTRACTOR_CPP_SCRATCH_DIR: &str = "CODEQL_EXTRACTOR_CPP_SCRATCH_DIR";
+
+/// Directory that the extractor writes its results to.
+pub const CODEQL_EXTRACTOR_CPP_TRAP_DIR: &str = "CODEQL_EXTRACTOR_CPP_TRAP_DIR";
+
 /// Directory for diagnostic output.
 pub const CODEQL_EXTRACTOR_CPP_DIAGNOSTIC_DIR: &str = "CODEQL_EXTRACTOR_CPP_DIAGNOSTIC_DIR";
 
