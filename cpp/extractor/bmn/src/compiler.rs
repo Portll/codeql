@@ -134,6 +134,14 @@ impl CompilerDefaultIncludes {
     }
 }
 
+/// The frontend does not enforce this limit for function templates at 256 or above, so a function
+/// template that recurses without end would never finish extracting.
+const MAX_PENDING_INSTANTIATIONS: &str = "255";
+
+/// CPU seconds a single file may take. A template whose arguments double at each level is too much
+/// work long before it reaches the instantiation limit.
+const FILE_TIME_LIMIT_SECONDS: &str = "300";
+
 /// Compiler configuration used to generate extraction commands.
 #[derive(Debug, Clone)]
 pub struct CompilerConfig {
@@ -160,7 +168,11 @@ impl CompilerConfig {
                     OsString::from("-Xcodeql"),
                     OsString::from("--pending_instantiations"),
                     OsString::from("-Xcodeql"),
-                    OsString::from("512"),
+                    OsString::from(MAX_PENDING_INSTANTIATIONS),
+                    OsString::from("-Xcodeql"),
+                    OsString::from("--time_limit"),
+                    OsString::from("-Xcodeql"),
+                    OsString::from(FILE_TIME_LIMIT_SECONDS),
                 ]);
                 a
             }
