@@ -16,6 +16,15 @@ string describe(Compilation c) {
 /** Gets the SARIF severity level that indicates an error. */
 private int getErrorSeverity() { result = 2 }
 
+/**
+ * Holds if extraction of `c` did not run to completion. A compilation that the frontend abandons,
+ * for example at its time limit, terminates normally but extracts nothing from the compiled file.
+ */
+private predicate aborted(Compilation c) {
+  not c.normalTermination() or
+  not c.getAFileCompiled().fromSource()
+}
+
 from Compilation c
-where not c.normalTermination()
+where aborted(c)
 select "Extraction aborted for " + describe(c), getErrorSeverity()
